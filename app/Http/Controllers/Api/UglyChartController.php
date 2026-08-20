@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Contracts\Repositories\TransactionRepositoryContract;
 use App\Filters\Metrics\TrendFilter;
+use App\Filters\Metrics\ProjectionFilter;
 use App\Repositories\TransactionRepository;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -15,16 +16,19 @@ class UglyChartController
 
     protected TrendFilter $trendFilter;
 
+    protected ProjectionFilter $projectionFilter;
+
     public function __invoke(Request $request, $type, $model)
     {
         abort_unless($model === 'tag', 400, 'Unsupported model ' .$model);
 
         $this->transactionRepository = new TransactionRepository;
         $this->trendFilter = new TrendFilter;
+        $this->projectionFilter = new ProjectionFilter;
 
         return cache()->tags([$request->user()->email])->remember(
             // This way we ensure each type/model/scope/duration combination can be cached on their own, and make it unique per user.
-            sprintf('%s.%s.%s.%s.%s', $type, $model, $request->user()->id, $request->get('scope'), $request->get('duration')),
+            sprintf('%s.%s.%s.%s.%s.%s', $type, $model, $request->user()->id, $request->get('scope'), $request->get('duration'), md5(json_encode($request->get('purchases', [])))),
             now()->addMinutes(10),
             function () use ($model, $request, $type) {
                 ['current' => $data, 'previous' => $previousData] = $this->fetchDataForModel($model, $request);
@@ -113,6 +117,11 @@ class UglyChartController
                 $returnedData = [
                     'current' => $data->sum('amount'),
                     'previous' => $previousData->sum('amount'),
+                ];
+                break;
+            case 'projection':
+                $returnedData = [
+                    'current' => $this->projectionFilter->handle($currentDuration, $data, $request->get('purchases', []) ?: []),
                 ];
                 break;
         }
